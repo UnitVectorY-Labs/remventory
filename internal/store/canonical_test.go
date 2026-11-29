@@ -86,7 +86,7 @@ func TestCanonicalApprovalDatesAndOwnership(t *testing.T) {
 	if _, err = s.ClaimIdentification(ctx); err == nil {
 		t.Fatal("claimed job twice")
 	}
-	result := IdentificationResult{Title: "My box", Matches: []IdentificationMatch{{Graph: g, Confidence: "partial"}}}
+	result := IdentificationResult{Title: "My box", Inferred: map[string]any{"artist": "Artist", "format": "Vinyl", "year": "1999", "label": "Label"}, Matches: []IdentificationMatch{{Graph: g, Confidence: "partial"}}}
 	if err = s.FinishIdentification(ctx, claimed, result, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -100,6 +100,17 @@ func TestCanonicalApprovalDatesAndOwnership(t *testing.T) {
 	}
 	if len(items) != 0 {
 		t.Fatal("unapproved source cache created ownership")
+	}
+	changed := result
+	changed.Title = "Changed identification"
+	if err = s.ReplaceIdentificationResult(ctx, j.ID, changed); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.DecideProposal(ctx, p.ID, ProposalDecision{Approve: true}); err == nil || !strings.Contains(err.Error(), "identification changed") {
+		t.Fatalf("changed identification was not rejected: %v", err)
+	}
+	if err = s.ReplaceIdentificationResult(ctx, j.ID, result); err != nil {
+		t.Fatal(err)
 	}
 	if _, err = s.DecideProposal(ctx, p.ID, ProposalDecision{Approve: true}); err != nil {
 		t.Fatal(err)

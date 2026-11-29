@@ -358,6 +358,14 @@ type IdentificationProposal struct {
 	ResultSnapshot        string         `json:"result_snapshot"`
 }
 
+func identificationResultSnapshot(result IdentificationResult) (string, error) {
+	snapshot, err := json.Marshal(result, json.Deterministic(true))
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(snapshot)), nil
+}
+
 func (s *Store) ProposeIdentification(ctx context.Context, p IdentificationProposal) (Proposal, error) {
 	j, err := s.Identification(ctx, p.JobID)
 	if err != nil {
@@ -383,8 +391,10 @@ func (s *Store) ProposeIdentification(ctx context.Context, p IdentificationPropo
 			return Proposal{}, err
 		}
 	}
-	snapshot, _ := json.Marshal(j.Result)
-	p.ResultSnapshot = fmt.Sprintf("%x", sha256.Sum256(snapshot))
+	p.ResultSnapshot, err = identificationResultSnapshot(j.Result)
+	if err != nil {
+		return Proposal{}, err
+	}
 	if p.ItemID == "" {
 		if len(p.Attributes) == 0 {
 			p.Attributes = []byte(`{}`)
@@ -442,8 +452,11 @@ func applyIdentification(ctx context.Context, tx pgx.Tx, proposal *Proposal) err
 	if j.State != "review" {
 		return fmt.Errorf("job has already been decided or retried")
 	}
-	snapshot, _ := json.Marshal(j.Result)
-	if fmt.Sprintf("%x", sha256.Sum256(snapshot)) != p.ResultSnapshot {
+	snapshot, err := identificationResultSnapshot(j.Result)
+	if err != nil {
+		return err
+	}
+	if snapshot != p.ResultSnapshot {
 		return fmt.Errorf("identification changed; create a new proposal")
 	}
 	if err = validSelection(j, p.Selected, p.ConfirmAlternative); err != nil {
