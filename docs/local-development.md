@@ -24,7 +24,7 @@ To take a new snapshot **into an empty local database**, first start the Docker
 services, then run:
 
 ```sh
-python3 scripts/dev-snapshot.py --kubeconfig ~/talos/uvy/kubeconfig
+python3 scripts/dev-snapshot.py --kubeconfig /path/to/kubeconfig
 ```
 
 This reads Kubernetes secrets without modifying them, uses `pg_dump` with
