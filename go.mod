@@ -12,7 +12,7 @@ require (
 	github.com/mark3labs/mcp-go v1.6.0
 	golang.org/x/image v0.48.0
 	google.golang.org/adk v1.10.0
-	google.golang.org/genai v1.79.1
+	google.golang.org/genai v1.81.0
 )
 
 require (
