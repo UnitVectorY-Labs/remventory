@@ -39,3 +39,28 @@ func TestPendingIdentificationPaginationValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestStaticAssetsRevalidateWithETag(t *testing.T) {
+	handler := New(Options{Logger: slog.Default(), Version: "dev/main@abc123"})
+	for _, path := range []string{"/", "/static/intake.js"} {
+		r := httptest.NewRecorder()
+		handler.ServeHTTP(r, httptest.NewRequest("GET", path, nil))
+		if r.Code != 200 {
+			t.Fatalf("%s: got %d want 200", path, r.Code)
+		}
+		if got := r.Header().Get("Cache-Control"); got != "no-cache" {
+			t.Fatalf("%s: Cache-Control=%q want no-cache", path, got)
+		}
+		etag := r.Header().Get("ETag")
+		if etag == "" {
+			t.Fatalf("%s: expected non-empty ETag", path)
+		}
+		cond := httptest.NewRequest("GET", path, nil)
+		cond.Header.Set("If-None-Match", etag)
+		r2 := httptest.NewRecorder()
+		handler.ServeHTTP(r2, cond)
+		if r2.Code != 304 {
+			t.Fatalf("%s with matching If-None-Match: got %d want 304", path, r2.Code)
+		}
+	}
+}

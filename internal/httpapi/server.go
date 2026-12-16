@@ -75,7 +75,7 @@ func New(opts Options) http.Handler {
 	for _, path := range []string{"/pending", "/review", "/admin", "/capture", "/items/{id}", "/identify/{id}", "/canonical/{id}"} {
 		mux.HandleFunc("GET "+path, api.index)
 	}
-	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(staticFS())))
+	mux.Handle("GET /static/", api.withStaticCache(http.StripPrefix("/static/", http.FileServerFS(staticFS()))))
 	if opts.MCPHandler != nil {
 		mux.Handle("/mcp", opts.MCPHandler)
 		mux.Handle("/mcp/", opts.MCPHandler)
@@ -186,7 +186,30 @@ func (a api) configStatus(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (a api) staticETag() string {
+	if a.version == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(a.version))
+	return fmt.Sprintf(`"%x"`, sum[:8])
+}
+
+func (a api) withStaticCache(next http.Handler) http.Handler {
+	etag := a.staticETag()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache")
+		if etag != "" {
+			w.Header().Set("ETag", etag)
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func (a api) index(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-cache")
+	if etag := a.staticETag(); etag != "" {
+		w.Header().Set("ETag", etag)
+	}
 	http.ServeFileFS(w, r, staticFS(), "index.html")
 }
 
