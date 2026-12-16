@@ -206,6 +206,22 @@ async function openIdentification(id) {
   }
   screen.actions.append(button('Pending items', () => showIntake()), button('Photograph another', () => showCapture(job.category), ''));
 }
+function hasCatalogueProviders(job) {
+  const providers = job.input?.policy?.providers ?? flow.profile?.intake_config?.providers;
+  return !Array.isArray(providers) || providers.length > 0;
+}
+function suggestedAttributesForJob(job, excludedKeys = []) {
+  const raw = job.result?.suggested_attributes;
+  if (!raw || typeof raw !== 'object') return {};
+  const excluded = new Set(['title', 'links', ...excludedKeys]);
+  const known = new Set((graphVocabulary.fields || []).map(f => f.key));
+  const out = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (excluded.has(key) || !known.has(key) || value === undefined || value === null || value === '') continue;
+    out[key] = value;
+  }
+  return out;
+}
 async function matchStep(job) {
   const screen = flowScreen(2, 'Is this the right item?', 'Check the name, series and version. Choose another suggestion if it fits better.');
   screen.body.append(jobPhoto(job), el('div', 'processing-status', 'Preparing the relevant details…'));setDialog({icon:'thinking',message:'I’m putting the useful catalogue details together for you.'});
@@ -218,9 +234,36 @@ async function matchStep(job) {
  const available = (job.result.matches || []).map((m, index) => ({ ...m, index })).sort((a,b)=>(rank[a.confidence]??2)-(rank[b.confidence]??2));
   const parts = available.length > 1 && available.every(m => m.role === 'component');
   if (!available.length) {
-    screen.body.replaceChildren(jobPhoto(job), el('p', '', 'I couldn’t confirm a catalogue match yet. Try a clearer view of the base, label or packaging, or search by name.'));
-    screen.actions.append(button('Try again', () => jobAction(job, 'retry')), button('Search by name', () => searchStep(job), ''));
-    if(!job.item_id) screen.body.append(button('Enter a name and save without a match', () => { flow.selected = []; saveStep(job); }, 'plain-button'));
+    if (!hasCatalogueProviders(job) && !job.item_id) {
+      screen.root.querySelector('h2').textContent = 'Remy analyzed your photo';
+      const headingDesc = screen.root.querySelector('.flow-heading p');
+      if (headingDesc) headingDesc.textContent = 'Review Remy’s notes below, then select your attributes and save.';
+      setDialog({icon:'ready',message:'I looked over your photos and suggested attributes you can review and adjust before saving.'});
+      const layout = el('div', 'match-layout'), summary = el('section', 'identity-card');
+      summary.append(el('h3', '', job.result?.title || flow.kind || 'Photographed item'));
+      if (job.result?.notes) summary.append(el('p', 'match-explanation', job.result.notes));
+      const suggested = suggestedAttributesForJob(job);
+      const suggestedEntries = Object.entries(suggested);
+      if (suggestedEntries.length) {
+        const facts = el('dl', 'identity-facts');
+        for (const [key, value] of suggestedEntries) {
+          const label = graphVocabulary.fields.find(f => f.key === key)?.label || prettyKey(key);
+          facts.append(el('dt', '', label), el('dd', '', typeof formatValue === 'function' ? formatValue(value) : String(value)));
+        }
+        summary.append(facts);
+      }
+      layout.append(jobPhoto(job), summary);
+      screen.body.replaceChildren(layout);
+      screen.actions.append(
+        button('Try again', () => jobAction(job, 'retry')),
+        button('Search a catalogue', () => searchStep(job), 'plain-button'),
+        button('Review attributes & save →', () => { flow.selected = []; saveStep(job); }, '')
+      );
+    } else {
+      screen.body.replaceChildren(jobPhoto(job), el('p', '', 'I couldn’t confirm a catalogue match yet. Try a clearer view of the base, label or packaging, or search by name.'));
+      screen.actions.append(button('Try again', () => jobAction(job, 'retry')), button('Search by name', () => searchStep(job), ''));
+      if(!job.item_id) screen.body.append(button('Enter a name and save without a match', () => { flow.selected = []; saveStep(job); }, 'plain-button'));
+    }
   } else if (parts) {
     screen.root.querySelector('h2').textContent = 'Check what is inside';
     const layout = el('div', 'match-layout'), contents = el('section', 'identity-card');
@@ -328,7 +371,10 @@ function saveStep(job) {
  title.value = flow.customTitle ?? suggested;title.oninput=()=>flow.customTitle=title.value; title.setAttribute('aria-label', 'Item name');
   const layout = el('div', 'match-layout'), detail = el('section', 'identity-card');
   if (job.item_id) detail.append(el('h3', '', job.input.text.split('\n')[0] || job.result.title)); else detail.append(labeled('Name in your collection', title));
-  if (!flow.selected.length) detail.append(el('p', 'muted', 'No external catalogue record will be linked yet.'));
+  if (!flow.selected.length) {
+    if (!hasCatalogueProviders(job) && job.result?.notes) detail.append(el('p', 'match-explanation', job.result.notes));
+    else if (hasCatalogueProviders(job)) detail.append(el('p', 'muted', 'No external catalogue record will be linked yet.'));
+  }
   for (const index of flow.selected) { const c = flow.cards[index]; if (!c) continue; detail.append(factCard(c, true)); }
   layout.append(jobPhoto(job), detail); screen.body.append(layout);
   let personalEditor, replaceMatch;
@@ -340,15 +386,30 @@ function saveStep(job) {
     screen.body.append(replace);
   }
   if (!job.item_id) {
-    const personal = el('details', 'personal-notes'); personal.append(el('summary', '', 'Add your own details (optional)'));
-    personalEditor = fieldSetEditor({...(job.input?.default_values || flow.profile?.default_values),...flow.personalAttributes}, [...new Set([...(job.input?.field_keys || (flow.profile?.attributes||[]).map(f=>f.key)),...(job.input?.default_tags||flow.profile?.default_tags||[]).flatMap(tag=>graphVocabulary.tag_fields[tag]||[])])], consoleReview ? ['title', consoleReview.key] : ['title']);
-    personal.append(el('p', 'muted', 'Location, condition and notes describe your own item. Catalogue facts stay linked to their source.'), personalEditor.root); screen.body.append(personal);
+    const excluded = consoleReview ? ['title', consoleReview.key] : ['title'];
+    const suggested = suggestedAttributesForJob(job, excluded);
+    const templateKeys = [...new Set([...(job.input?.field_keys || (flow.profile?.attributes||[]).map(f=>f.key)),...(job.input?.default_tags||flow.profile?.default_tags||[]).flatMap(tag=>graphVocabulary.tag_fields[tag]||[]),...Object.keys(suggested)])];
+    const genericKeys = new Set(['title', 'condition', 'location', 'links', 'console']);
+    const hasCustomFields = templateKeys.some(k => !genericKeys.has(k));
+    const hasSuggestions = Object.keys(suggested).length > 0;
+    const personal = el('details', 'personal-notes');
+    if (hasCustomFields || hasSuggestions) personal.open = true;
+    personal.append(el('summary', '', hasCustomFields || hasSuggestions ? 'Review & select attributes' : 'Add your own details (optional)'));
+    personalEditor = fieldSetEditor({...(job.input?.default_values || flow.profile?.default_values),...suggested,...flow.personalAttributes}, templateKeys, excluded, suggested);
+    const helper = hasSuggestions
+      ? 'Remy suggested values from your photos. Keep, change, or clear any attribute before saving.'
+      : hasCustomFields
+        ? 'Select or enter the attributes for this item before saving.'
+        : 'Location, condition and notes describe your own item. Catalogue facts stay linked to their source.';
+    personal.append(el('p', 'muted', helper), personalEditor.root); screen.body.append(personal);
   }
   const status = el('p', 'flow-status'); status.setAttribute('role', 'status'); screen.body.append(status);
   const save = button(job.item_id ? 'Save match' : 'Add to my inventory', async () => {
     save.disabled = true; status.textContent = 'Saving…';
     try {
       if (consoleReview && !consoleReview.valid()) throw Error('Choose a console before saving. Approve any new console choice first.');
+      const editorCheck = personalEditor?.valid?.();
+      if (editorCheck && !editorCheck.ok) throw Error(editorCheck.message);
       if (personalEditor) flow.personalAttributes = personalEditor.read();
       if (consoleReview) flow.personalAttributes = {...flow.personalAttributes, [consoleReview.key]: consoleReview.value()};
       // This click explicitly confirms the concrete selection shown on this step.
