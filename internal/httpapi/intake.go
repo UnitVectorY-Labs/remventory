@@ -167,12 +167,23 @@ func (a api) identificationAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Action string `json:"action"`
+		Action string  `json:"action"`
+		Text   *string `json:"text,omitempty"`
 	}
 	if !decodeJSON(w, r, &input) {
 		return
 	}
-	if err := a.store.SetIdentificationState(r.Context(), r.PathValue("id"), input.Action); err != nil {
+	if input.Text != nil && len(*input.Text) > 32000 {
+		writeError(w, 400, "identification clues must be under 32 KB")
+		return
+	}
+	var err error
+	if input.Action == "retry" && input.Text != nil {
+		err = a.store.RetryIdentification(r.Context(), r.PathValue("id"), input.Text)
+	} else {
+		err = a.store.SetIdentificationState(r.Context(), r.PathValue("id"), input.Action)
+	}
+	if err != nil {
 		writeError(w, 409, err.Error())
 		return
 	}

@@ -5,7 +5,7 @@ const base=path.resolve(__dirname,'../internal/httpapi/static');
 const dom=new JSDOM(fs.readFileSync(path.join(base,'index.html'),'utf8'),{url:'http://localhost/',runScripts:'outside-only'}),w=dom.window;
 w.HTMLDialogElement.prototype.showModal=function(){this.open=true};w.HTMLDialogElement.prototype.close=function(){this.open=false};
 w.URL.createObjectURL=f=>'blob:'+f.name;w.URL.revokeObjectURL=()=>{};
-let created=false,approved=false,proposalBody;const writes=[];let gameMode=false,squishMode=false;const consoleOptions=["PS5","PS3"];const brandOptions=["Squishmallows","NeeDoh","RMS Dumplings"];let consoleHint={value:"PS3",reason:"Suggested from your photo.",platforms:["PS3","PS5"]};
+let created=false,approved=false,proposalBody,actionBody;const writes=[];let gameMode=false,squishMode=false;const consoleOptions=["PS5","PS3"];const brandOptions=["Squishmallows","NeeDoh","RMS Dumplings"];let consoleHint={value:"PS3",reason:"Suggested from your photo.",platforms:["PS3","PS5"]};
 const job={id:'job-1',item_id:'',category:'Amiibo',state:'review',input:{text:''},photos:[{id:'photo-1',filename:'mario.png'},{id:'photo-2',filename:'back.png'}],result:{title:'Mario — Super Smash Bros. amiibo',outcome:'confident',matches:[{candidate:{provider:'amiibo',id:'0000000000000002',label:'Mario'},role:'alternative',confidence:'confident',reason:'The flame pose and dark base match.'}]}};
 w.fetch=async(url,options={})=>{let data;
  if(url==='/api/config')data={config:{model_configured:true,image_storage_configured:true,vision_model_configured:true}};
@@ -22,6 +22,7 @@ w.fetch=async(url,options={})=>{let data;
  else if(url==='/api/proposals/console-proposal/decision'){writes.push('vocabulary-approve');consoleOptions.push('Nintendo Switch 2');data={status:'approved'}}
  else if(url==='/api/proposals/brand-proposal/decision'){writes.push('brand-approve');brandOptions.push('Tabasquishy');data={status:'approved'}}
  else if(url==='/api/intake/job-1/proposal'){writes.push('proposal');proposalBody=JSON.parse(options.body);data={id:'proposal-1'}}
+ else if(url==='/api/intake/job-1/action'){writes.push('action');actionBody=JSON.parse(options.body);job.input.text=actionBody.text??job.input.text;data={ok:true}}
  else if(url==='/api/proposals/proposal-1/decision'){writes.push('approve');assert.equal(JSON.parse(options.body).approve,true);approved=true;data={status:'approved'}}
  else throw Error('Unexpected API: '+url);
  return{ok:true,json:async()=>data};
@@ -64,6 +65,9 @@ const click=text=>{const b=[...w.document.querySelectorAll('button')].find(b=>b.
  await call('loadLibraryMeta()');await call("openIdentification('job-1')");await wait();await wait();
  assert.equal(w.document.querySelector('.flow-heading h2').textContent,'Remy analyzed your photo','No-provider templates should show photo analysis review');
  assert(w.document.querySelector('.identity-facts').textContent.includes('Tabasquishy'),'Suggested attributes should appear in review summary');
+ const reviewHint=w.document.querySelector('.review-hint textarea[aria-label="Hint for Remy"]');assert(reviewHint,'Review screen must show an uncollapsed hint box');
+ reviewHint.value='Pink Tabasquishy cat paw';click('Try again with hint');await wait();await wait();
+ assert.deepEqual(actionBody,{action:'retry',text:'Pink Tabasquishy cat paw'},'Retry with hint must send updated text');
  click('Review attributes & save →');
  assert(w.document.querySelector('.personal-notes').open,'Attribute editor should open automatically when template has custom fields or suggestions');
  assert.equal(w.document.querySelector('[aria-label="Color"]').value,'Pink','Text suggestion should be prefilled');

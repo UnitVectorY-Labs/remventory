@@ -313,11 +313,7 @@ func (s *Store) SetIdentificationState(ctx context.Context, id, action string) e
 	var tag int64
 	switch action {
 	case "retry":
-		r, e := s.pool.Exec(ctx, `update identification_jobs set state='queued',attempts=0,error='',available_at=now(),updated_at=now() where id=$1 and state in ('failed','review','search_only','rejected')`, id)
-		tag = r.RowsAffected()
-		if e != nil {
-			return e
-		}
+		return s.RetryIdentification(ctx, id, nil)
 	case "reject", "search_only":
 		state := "rejected"
 		if action == "search_only" {
@@ -330,6 +326,27 @@ func (s *Store) SetIdentificationState(ctx context.Context, id, action string) e
 		}
 	default:
 		return fmt.Errorf("unsupported action")
+	}
+	if tag == 0 {
+		return fmt.Errorf("job is not available for this action")
+	}
+	return nil
+}
+
+func (s *Store) RetryIdentification(ctx context.Context, id string, text *string) error {
+	var tag int64
+	if text != nil {
+		r, e := s.pool.Exec(ctx, `update identification_jobs set input=jsonb_set(input,'{text}',to_jsonb($2::text),true),state='queued',attempts=0,error='',available_at=now(),updated_at=now() where id=$1 and state in ('failed','review','search_only','rejected')`, id, *text)
+		if e != nil {
+			return e
+		}
+		tag = r.RowsAffected()
+	} else {
+		r, e := s.pool.Exec(ctx, `update identification_jobs set state='queued',attempts=0,error='',available_at=now(),updated_at=now() where id=$1 and state in ('failed','review','search_only','rejected')`, id)
+		if e != nil {
+			return e
+		}
+		tag = r.RowsAffected()
 	}
 	if tag == 0 {
 		return fmt.Errorf("job is not available for this action")

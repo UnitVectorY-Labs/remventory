@@ -132,8 +132,9 @@ function photoStep() {
   };
   files.onchange = () => add(files); camera.onchange = () => add(camera);
   const capture = el('div', 'capture-options'); capture.append(button('Take a photo', () => camera.click(), '', 'camera'), button('Choose photos', () => files.click(), 'secondary', 'photo'), files, camera);
-  const clue = el('details', 'optional-clue'); clue.append(el('summary', '', 'Add a clue (optional)'));
-  const text = el('textarea'); text.rows = 2; text.placeholder = 'A name, series, edition or anything Remy should check'; text.value = flow.text; text.oninput = () => flow.text = text.value; clue.append(text);
+  const clue = el('div', 'hint-box');
+  const text = el('textarea'); text.rows = 2; text.placeholder = 'Brand, name, series, edition, or anything Remy should check'; text.value = flow.text; text.setAttribute('aria-label', 'Hint for Remy'); text.oninput = () => flow.text = text.value;
+  clue.append(labeled('Add a hint for Remy (optional)', text));
   screen.body.append(capture, photos, clue, status);
   screen.actions.append(button('← Change type', () => typeStep()), next); render();
   async function uploadDraft() {
@@ -195,6 +196,7 @@ async function openIdentification(id) {
     screen.body.append(jobPhoto(job), el('p', '', job.state === 'search_only' ? 'Kept as an identification without adding another owned item.' : 'This identification was discarded.'));
   } else if (job.state === 'failed') {
     screen.body.append(jobPhoto(job), el('p', '', 'Remy could not finish identifying this item. Your photos are saved.'), button('Try again', () => jobAction(job, 'retry')));
+    appendReviewHint(screen, job);
     appendMorePhotos(screen, job);
   } else {
     const status = el('div', 'processing-status');
@@ -298,8 +300,20 @@ async function matchStep(job) {
     }
     render();
   }
+  appendReviewHint(screen, job);
   appendMorePhotos(screen, job);
   screen.body.append(button('Discard this identification', () => jobAction(job, 'reject'), 'plain-button quiet-action'));
+}
+function appendReviewHint(screen, job) {
+  const box = el('section', 'hint-box review-hint');
+  const input = el('textarea');
+  input.rows = 2;
+  input.value = job.input?.text || '';
+  input.placeholder = 'Add a brand, name, color, or clue and ask Remy to try again…';
+  input.setAttribute('aria-label', 'Hint for Remy');
+  const retry = button('Try again with hint', () => jobAction(job, 'retry', input.value.trim()), 'secondary');
+  box.append(labeled('Add or refine a hint for Remy', input), retry);
+  screen.root.insertBefore(box, screen.actions);
 }
 function appendMorePhotos(screen, job) {
   if (job.item_id || (job.photos || []).length >= 8) return;
@@ -481,7 +495,7 @@ function savedStep(job) {
  api(`/api/items/${job.item_id}`).then(data=>{if(name.isConnected)name.textContent=(data.item||data).title||'Your item'}).catch(()=>{});
   screen.actions.append(button('View item', async () => { const item = await api(`/api/items/${job.item_id}`); setWorkspace('collection'); openItemDetail(item.item || item, {}); }), button('Add another', () => showCapture(job.category), ''));
 }
-async function jobAction(job, action) { try { await api(`/api/intake/${job.id}/action`, { method: 'POST', body: JSON.stringify({ action }) }); if (action === 'retry') openIdentification(job.id); else showIntake(); } catch (e) { renderError(e); } }
+async function jobAction(job, action, text) { try { const body = text !== undefined ? { action, text } : { action }; await api(`/api/intake/${job.id}/action`, { method: 'POST', body: JSON.stringify(body) }); if (action === 'retry') openIdentification(job.id); else showIntake(); } catch (e) { renderError(e); } }
 function searchStep(job) {
   const screen = flowScreen(2, 'Find the right catalogue record', 'Search by the character or title. Choose the specific version that matches your photo.');
   const form = el('form', 'match-search'), provider = el('select'), query = el('input'); provider.setAttribute('aria-label', 'Catalogue'); query.setAttribute('aria-label', 'Character or title'); query.placeholder = 'For example, Mario or Link';
