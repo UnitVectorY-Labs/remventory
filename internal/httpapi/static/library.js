@@ -113,10 +113,12 @@ function dialogHeader(title) {
 }
 
 
-function registeredFieldEditor(definition, value, onRemove) {
+function registeredFieldEditor(definition, value, onRemove, meta = {}) {
   const row = el("section", "registered-field"); row.dataset.fieldKey = definition.key;
-  const heading = el("div", "field-heading"); heading.append(el("strong", "", definition.label), el("small", "muted", definition.data_type), button("", onRemove, "plain-button", "x")); heading.lastChild.setAttribute("aria-label", `Remove ${definition.label}`); row.append(heading);
-  let read;
+  const heading = el("div", "field-heading"); heading.append(el("strong", "", definition.label), el("small", "muted", definition.data_type));
+  if (meta.suggested) heading.append(el("span", "badge suggested-badge", "Suggested by Remy"));
+  heading.append(button("", onRemove, "plain-button", "x")); heading.lastChild.setAttribute("aria-label", `Remove ${definition.label}`); row.append(heading);
+  let read, valid = () => ({ ok: true });
   if (definition.data_type === "links") {
     const links = el("div", "link-list");
     const addLink = (link = {}) => {
@@ -126,11 +128,74 @@ function registeredFieldEditor(definition, value, onRemove) {
     for (const link of Array.isArray(value) ? value : []) addLink(link);
     row.append(links, button("Add a link", () => addLink(), "secondary", "plus"));
     read = () => [...links.children].map(entry => { const [name, url] = entry.querySelectorAll("input"); return { name: name.value.trim(), url: url.value.trim() }; }).filter(link => link.name || link.url);
+  } else if (definition.data_type === "enum") {
+    const ADD_NEW = "__add_new__";
+    const control = el("select");
+    control.setAttribute("aria-label", definition.label);
+    const currentOptions = () => graphVocabulary.fields.find(f => f.key === definition.key)?.config?.options || definition.config?.options || [];
+    const ext = el("div", "enum-extension"); ext.hidden = true;
+    const extNote = el("p", "muted");
+    const extInput = field(""); extInput.placeholder = `New ${definition.label.toLowerCase()} choice`; extInput.setAttribute("aria-label", `New ${definition.label} choice`);
+    const extStatus = el("p", "flow-status"); extStatus.setAttribute("role", "status");
+    let busy = false, proposalID = null, proposedValue = "";
+    const rebuildOptions = selected => {
+      control.replaceChildren(new Option("Not set", ""));
+      for (const option of currentOptions()) control.append(new Option(String(option), String(option)));
+      control.append(new Option("Add new choice…", ADD_NEW));
+      control.value = selected;
+    };
+    const extApprove = button(`Approve new ${definition.label} choice`, async () => {
+      const next = extInput.value.trim();
+      if (!next || busy) return;
+      if (currentOptions().includes(next)) { rebuildOptions(next); ext.hidden = true; extStatus.textContent = ""; return; }
+      busy = true; extApprove.disabled = true; extInput.disabled = true; control.disabled = true; extStatus.textContent = "Approving choice…";
+      try {
+        if (!proposalID || proposedValue !== next) {
+          const proposal = await api("/api/proposals/graph", { method: "POST", body: JSON.stringify({ operation: "extend_enum", key: definition.key, config: { options: [next] } }) });
+          proposalID = proposal.id; proposedValue = next;
+        }
+        await api(`/api/proposals/${proposalID}/decision`, { method: "POST", body: JSON.stringify({ approve: true }) });
+        await loadLibraryMeta();
+        definition.config = graphVocabulary.fields.find(f => f.key === definition.key)?.config || definition.config;
+        rebuildOptions(next); ext.hidden = true; extInput.value = ""; extStatus.textContent = `${definition.label} choice added.`;
+      } catch (error) { extStatus.textContent = error.message || String(error); }
+      finally { busy = false; extApprove.disabled = false; extInput.disabled = false; control.disabled = false; }
+    }, "secondary");
+    ext.append(extNote, extInput, extApprove);
+    const initial = value === undefined || value === null ? "" : String(value).trim();
+    const isUnknownInitial = initial !== "" && !currentOptions().includes(initial);
+    rebuildOptions(isUnknownInitial ? ADD_NEW : initial);
+    if (isUnknownInitial) {
+      ext.hidden = false;
+      extInput.value = initial;
+      extNote.textContent = meta.suggested
+        ? `Remy suggested “${initial}”. Approve it to add to ${definition.label}, or pick an existing choice.`
+        : `“${initial}” is not in ${definition.label} yet. Approve it or pick an existing choice.`;
+    }
+    control.onchange = () => {
+      extStatus.textContent = "";
+      if (control.value === ADD_NEW) {
+        ext.hidden = false;
+        extNote.textContent = `Add a new choice to ${definition.label}. Existing choices will be kept.`;
+        extInput.focus();
+      } else {
+        ext.hidden = true;
+      }
+    };
+    row.append(control, ext, extStatus);
+    read = () => (control.value === "" || control.value === ADD_NEW) ? undefined : control.value;
+    valid = () => {
+      if (busy) return { ok: false, message: `Wait for the new ${definition.label} choice to finish saving.` };
+      if (control.value === ADD_NEW && extInput.value.trim()) {
+        return { ok: false, message: `Approve the new ${definition.label} choice first, or pick an existing option.` };
+      }
+      return { ok: true };
+    };
   } else {
     let control;
-    if (["enum", "boolean"].includes(definition.data_type)) {
+    if (definition.data_type === "boolean") {
       control = el("select"); control.append(new Option("Not set", ""));
-      for (const option of definition.data_type === "boolean" ? ["true", "false"] : definition.config?.options || []) control.append(new Option(String(option), String(option)));
+      for (const option of ["true", "false"]) control.append(new Option(String(option), String(option)));
       control.value = value === undefined ? "" : String(value);
     } else if (definition.key === "description") { control = el("textarea"); control.rows = 3; control.value = value ?? ""; }
     else control = field(definition.data_type === "json" ? JSON.stringify(value ?? null) : value ?? "", ["number", "date"].includes(definition.data_type) ? definition.data_type : "text");
@@ -138,23 +203,36 @@ function registeredFieldEditor(definition, value, onRemove) {
     control.setAttribute("aria-label", definition.label); row.append(control);
     read = () => control.value === "" ? undefined : definition.data_type === "number" ? Number(control.value) : definition.data_type === "boolean" ? control.value === "true" : definition.data_type === "json" ? JSON.parse(control.value) : control.value;
   }
-  return { row, read };
+  return { row, read, valid };
 }
 
-function fieldSetEditor(initialValues = {}, suggestedKeys = [], excludedKeys = []) {
+function fieldSetEditor(initialValues = {}, suggestedKeys = [], excludedKeys = [], suggestedValues = {}) {
   const root = el("div", "field-set-editor"); const rows = el("div"); const entries = new Map();
   const picker = el("select"); picker.setAttribute("aria-label", "Choose a defined field");
   function refreshPicker() { picker.replaceChildren(new Option("Add a defined field…", "")); for (const definition of graphVocabulary.fields) if (!entries.has(definition.key) && !excludedKeys.includes(definition.key)) picker.append(new Option(definition.label, definition.key)); }
   function add(key, value) {
     if (entries.has(key) || excludedKeys.includes(key)) return;
     const definition = graphVocabulary.fields.find(field => field.key === key); if (!definition) return;
-    const entry = registeredFieldEditor(definition, value, () => { entry.row.remove(); entries.delete(key); refreshPicker(); }); entries.set(key, entry); rows.append(entry.row); refreshPicker();
+    const isSuggested = Object.hasOwn(suggestedValues, key) && suggestedValues[key] !== undefined && value === suggestedValues[key];
+    const entry = registeredFieldEditor(definition, value, () => { entry.row.remove(); entries.delete(key); refreshPicker(); }, { suggested: isSuggested }); entries.set(key, entry); rows.append(entry.row); refreshPicker();
   }
   picker.onchange = () => { if (picker.value) add(picker.value); };
   root.append(rows, picker);
   for (const key of new Set([...Object.keys(initialValues), ...suggestedKeys])) add(key, initialValues[key]);
   refreshPicker();
-  return { root, add, keys: () => [...entries.keys()], read: () => { const values = {}; for (const [key, entry] of entries) { const value = entry.read(); if (value !== undefined) values[key] = value; } return values; } };
+  return {
+    root,
+    add,
+    keys: () => [...entries.keys()],
+    valid: () => {
+      for (const entry of entries.values()) {
+        const res = entry.valid?.();
+        if (res && !res.ok) return res;
+      }
+      return { ok: true };
+    },
+    read: () => { const values = {}; for (const [key, entry] of entries) { const value = entry.read(); if (value !== undefined) values[key] = value; } return values; }
+  };
 }
 
 async function confirmStoredProposal(id) {
@@ -235,6 +313,8 @@ async function openCatalog(existing = null, startingTemplate = null) {
   form.onsubmit = async event => {
     event.preventDefault(); if (busy || identifying || (!existing && !templateStep.querySelector("select").value)) return;
     if (!reviewing) {
+      const check = editor.valid?.();
+      if (check && !check.ok) { status.textContent = check.message; return; }
       frozen = { operation: existing ? "update" : "create", ...(existing ? { item_id: existing.id } : {}), tags: parseTags(), attributes: editor.read(), ...(existing ? { remove_fields: Object.keys(existing.attributes || {}).filter(key => !Object.hasOwn(editor.read(), key)) } : {}), ...(existingPhotos.some(photo => photo.id === primary) ? { primary_image_id: primary } : {}) };
       summary.replaceChildren(el("h3", "", frozen.attributes.title || frozen.tags.join(" · ") || "Item"));
       const list = el("dl", "details"); appendDetail(list, "Tags", frozen.tags.join(", "));

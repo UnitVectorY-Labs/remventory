@@ -29,13 +29,14 @@ type IdentificationMatch struct {
 	Reason     string                `json:"reason"`
 }
 type IdentificationResult struct {
-	Outcome  string                `json:"outcome"`
-	Title    string                `json:"title"`
-	Notes    string                `json:"notes"`
-	Inferred map[string]any        `json:"inferred"`
-	Matches  []IdentificationMatch `json:"matches"`
-	Searches []map[string]any      `json:"searches"`
-	Warnings []string              `json:"warnings"`
+	Outcome             string                `json:"outcome"`
+	Title               string                `json:"title"`
+	Notes               string                `json:"notes"`
+	Inferred            map[string]any        `json:"inferred"`
+	SuggestedAttributes map[string]any        `json:"suggested_attributes,omitempty"`
+	Matches             []IdentificationMatch `json:"matches"`
+	Searches            []map[string]any      `json:"searches"`
+	Warnings            []string              `json:"warnings"`
 }
 type IdentificationPhoto struct {
 	ID           string `json:"id"`

@@ -58,6 +58,14 @@ The collection sidebar shows broad collections. Genre, format and other legacy
 tags belong in organization details, rather than dominating navigation. Data
 cleanup uses proposals and preserves personal fields and owned-item identities.
 
+For item types with custom attributes or without an external catalogue source
+(such as collectibles or personal categories), Remy analyzes your photos and
+suggests values for the template's registered fields. On the Save screen, the
+attribute editor opens automatically with Remy's suggestions prefilled so you
+can keep, change, or clear each value before saving. For enumeration fields,
+you can pick an existing choice or propose and approve a new choice inline
+before confirming your item.
+
 Remy's choice is a suggestion, not a gate. Use the version arrows or name search
 to select another source-verified option, including one the model thought was
 less likely. The Save screen shows your chosen series. Confirming that choice
