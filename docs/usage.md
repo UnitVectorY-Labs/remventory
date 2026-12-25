@@ -41,3 +41,12 @@ Open a card to view its details, named reference links, and pictures. **Edit det
 Reviews show readable fields and values. Payloads and event information are collapsed under **Technical details** or **Proposal details**. Structured model output and trace markup that reach the answer view are also tucked into expandable response details.
 
 Browsing and manual cataloging need Postgres but no model. Saving photos requires S3-compatible storage; identification separately requires a vision-capable model.
+
+## Install on a phone or tablet
+
+Remventory can be added to the home screen on Android, iPhone, and iPad for app-like access without browser toolbars:
+
+- **Android (Chrome, Edge, and compatible browsers):** Use the gentle **Install** hint when shown, choose **Add to Home Screen** in the sidebar, or use the browser menu’s **Install app** / **Add to Home screen** option.
+- **iPhone and iPad (Safari):** Tap **How to add** (or **Add to Home Screen** in the sidebar) for instructions, or tap Safari’s **Share** button and choose **Add to Home Screen**.
+
+Dismissing the hint with **Not now** hides it permanently on that browser; the sidebar option remains available whenever you want to install later. Home-screen installation requires serving Remventory over HTTPS (or `localhost` during local development).

@@ -71,6 +71,9 @@ func New(opts Options) http.Handler {
 	mux.HandleFunc("GET /api/items/{id}/canonical", api.withToken(api.itemCanonical))
 
 	mux.HandleFunc("GET /readyz", api.ready)
+	mux.HandleFunc("GET /manifest.webmanifest", api.manifest)
+	mux.HandleFunc("GET /sw.js", api.serviceWorker)
+	mux.HandleFunc("GET /apple-touch-icon.png", api.appleTouchIcon)
 	mux.HandleFunc("GET /{$}", api.index)
 	for _, path := range []string{"/pending", "/review", "/admin", "/capture", "/items/{id}", "/identify/{id}", "/canonical/{id}"} {
 		mux.HandleFunc("GET "+path, api.index)
@@ -211,6 +214,33 @@ func (a api) index(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("ETag", etag)
 	}
 	http.ServeFileFS(w, r, staticFS(), "index.html")
+}
+
+func (a api) manifest(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/manifest+json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	if etag := a.staticETag(); etag != "" {
+		w.Header().Set("ETag", etag)
+	}
+	http.ServeFileFS(w, r, staticFS(), "manifest.webmanifest")
+}
+
+func (a api) serviceWorker(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+	w.Header().Set("Service-Worker-Allowed", "/")
+	w.Header().Set("Cache-Control", "no-cache")
+	if etag := a.staticETag(); etag != "" {
+		w.Header().Set("ETag", etag)
+	}
+	http.ServeFileFS(w, r, staticFS(), "sw.js")
+}
+
+func (a api) appleTouchIcon(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-cache")
+	if etag := a.staticETag(); etag != "" {
+		w.Header().Set("ETag", etag)
+	}
+	http.ServeFileFS(w, r, staticFS(), "pwa/apple-touch-icon.png")
 }
 
 func (a api) remyRequest(w http.ResponseWriter, r *http.Request) {
